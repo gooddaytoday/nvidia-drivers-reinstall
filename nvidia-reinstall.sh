@@ -59,23 +59,78 @@ DIST_ID=$(. /etc/os-release; echo "${ID}${VERSION_ID}")  # ubuntu20.04 / ubuntu2
 # 2. Remove previous NVIDIA, CUDA, and NCT packages
 ##############################################################################
 echo "=== Step 2: completely removing old NVIDIA/CUDA packages ==="
-apt-get purge -y '^nvidia-.*' '^cuda.*' '^libnvidia-.*' \
-                   nvidia-container-toolkit nvidia-docker2 || true
-apt-get autoremove -y || true
-apt-get clean
+if dpkg -l | awk '$1=="ii"{print $2}' | \
+   grep -E -q '^(nvidia-.*|cuda.*|libnvidia-.*|nvidia-container-toolkit|nvidia-docker2)$'; then
+  echo "Detected installed NVIDIA/CUDA packages, performing cleanup..."
+  apt-get purge -y '^nvidia-.*' '^cuda.*' '^libnvidia-.*' \
+                     nvidia-container-toolkit nvidia-docker2 || true
+  apt-get autoremove -y || true
+  apt-get clean
+else
+  echo "No NVIDIA/CUDA packages detected; skipping cleanup."
+fi
 
 ##############################################################################
 # 3. Clean up NVIDIA repositories and keys
 ##############################################################################
 echo "=== Step 3: cleaning up old repositories and keys ==="
-rm -f /etc/apt/sources.list.d/cuda*.list
-rm -f /etc/apt/sources.list.d/nvidia-docker.list
-rm -f /etc/apt/sources.list.d/graphics-drivers-ppa.list
-rm -f /etc/apt/trusted.gpg.d/cuda-archive-keyring.gpg
-rm -f /etc/apt/keyrings/cuda-archive-keyring.gpg
-rm -f /etc/apt/keyrings/nvidia-container-toolkit.gpg
-apt-key del 7FA2AF80 2>/dev/null || true
-apt-key del 3BF863CC 2>/dev/null || true
+# Remove repo lists only if they exist
+if compgen -G "/etc/apt/sources.list.d/cuda*.list" > /dev/null; then
+  echo "Found CUDA repo entries, removing..."
+  rm -f /etc/apt/sources.list.d/cuda*.list
+else
+  echo "No CUDA repo entries found; skipping."
+fi
+
+if [ -f /etc/apt/sources.list.d/nvidia-docker.list ]; then
+  echo "Found NVIDIA Docker repo, removing..."
+  rm -f /etc/apt/sources.list.d/nvidia-docker.list
+else
+  echo "NVIDIA Docker repo not found; skipping."
+fi
+
+if [ -f /etc/apt/sources.list.d/graphics-drivers-ppa.list ]; then
+  echo "Found graphics-drivers PPA, removing..."
+  rm -f /etc/apt/sources.list.d/graphics-drivers-ppa.list
+else
+  echo "graphics-drivers PPA not found; skipping."
+fi
+
+# Remove keys only if present
+if [ -f /etc/apt/trusted.gpg.d/cuda-archive-keyring.gpg ]; then
+  echo "Found legacy CUDA key in trusted.gpg.d, removing..."
+  rm -f /etc/apt/trusted.gpg.d/cuda-archive-keyring.gpg
+fi
+
+if [ -f /etc/apt/keyrings/cuda-archive-keyring.gpg ]; then
+  echo "Found CUDA keyring, removing..."
+  rm -f /etc/apt/keyrings/cuda-archive-keyring.gpg
+else
+  echo "CUDA keyring not found; skipping."
+fi
+
+if [ -f /etc/apt/keyrings/nvidia-container-toolkit.gpg ]; then
+  echo "Found NCT keyring, removing..."
+  rm -f /etc/apt/keyrings/nvidia-container-toolkit.gpg
+else
+  echo "NCT keyring not found; skipping."
+fi
+
+# Remove apt-key entries if they exist
+if command -v apt-key >/dev/null 2>&1; then
+  if apt-key list 2>/dev/null | grep -q 7FA2AF80; then
+    echo "Found NVIDIA repo key 7FA2AF80, deleting..."
+    apt-key del 7FA2AF80 2>/dev/null || true
+  else
+    echo "Key 7FA2AF80 not present; skipping."
+  fi
+  if apt-key list 2>/dev/null | grep -q 3BF863CC; then
+    echo "Found CUDA repo key 3BF863CC, deleting..."
+    apt-key del 3BF863CC 2>/dev/null || true
+  else
+    echo "Key 3BF863CC not present; skipping."
+  fi
+fi
 
 # 3.2. Disable all third-party PPAs so their broken keys don't break update
 echo "=== Step 3.2: temporarily disabling third-party PPAs ==="
